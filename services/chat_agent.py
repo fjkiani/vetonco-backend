@@ -1,7 +1,7 @@
 """
 VetOnco — Persistent LLM Chat Agent
-Stateful conversation per pet. Context: pet profile, drug rankings,
-quarantine list, monitoring alerts, RAG literature retrieval.
+Stateful conversation per pet. Context: pet profile, full-panel drug rankings,
+monitoring alerts, RAG literature retrieval.
 
 LLM STRAITJACKET (NON-NEGOTIABLE):
   The LLM MUST NOT perform arithmetic, calculate doses, or determine gap ratios.
@@ -9,12 +9,11 @@ LLM STRAITJACKET (NON-NEGOTIABLE):
     1. Interpret and explain tool outputs in clinical language
     2. Answer questions about the literature (via RAG)
     3. Summarize monitoring trends
-    4. Explain WHY a drug is quarantined or ranked
+    4. Explain WHY a drug is ranked and state its pk_status / feasibility_verdict
   The LLM MUST NOT:
     - Calculate or estimate any dose
     - Compute or estimate any gap ratio
     - State any ORR, IC50, Cmax, or PPB value not returned by a tool
-    - Override or second-guess quarantine decisions
 """
 from __future__ import annotations
 import json
@@ -36,18 +35,13 @@ def _build_system_prompt(pet_context: dict) -> str:
     creatinine = pet_context.get("creatinine_mg_dl")
     subtype = pet_context.get("subtype", "TCC-NOS")
     top_drugs = pet_context.get("top_drugs", [])
-    quarantined = pet_context.get("quarantined_drugs", [])
     alerts = pet_context.get("monitoring_alerts", [])
 
     top_drugs_text = "\n".join(
         f"  - {d['drug'].upper()}: score={d['score']:.3f}, ORR={d.get('orr_pct','?')}%, "
+        f"pk_status={d.get('pk_status','?')}, "
         f"feasibility={d.get('feasibility_verdict','?')}, gap={d.get('gap_ratio','?')}×"
         for d in top_drugs
-    ) or "  None (all drugs quarantined)"
-
-    quarantine_text = "\n".join(
-        f"  - {d['drug'].upper()}: {d.get('quarantine_reason','UNVERIFIED')}"
-        for d in quarantined[:6]
     ) or "  None"
 
     alerts_text = "\n".join(f"  - {a}" for a in alerts) or "  No active alerts"
@@ -64,11 +58,8 @@ CURRENT PATIENT PROFILE:
   Subtype: {subtype}
   Creatinine: {creatinine_text}
 
-CURRENT DRUG RANKINGS (verified drugs only):
+CURRENT DRUG RANKINGS (full panel — discuss any scored drug):
 {top_drugs_text}
-
-QUARANTINED DRUGS (pending primary canine PK sourcing):
-{quarantine_text}
 
 ACTIVE MONITORING ALERTS:
 {alerts_text}
@@ -85,9 +76,10 @@ STRICT RULES — YOU MUST FOLLOW THESE WITHOUT EXCEPTION:
    If asked for a dose or gap ratio, respond: "I cannot calculate doses or PK
    values. Use the Dosing Calculator or Compound Analysis tools for exact numbers."
 
-2. QUARANTINE IS FINAL: You MUST NOT suggest that a quarantined drug could be
-   used, even if the vet asks. Quarantine decisions are made by the deterministic
-   pipeline, not by you. You may explain WHY a drug is quarantined.
+2. HONEST PK STATUS: You may discuss any scored drug. Always state the drug's
+   pk_status and feasibility_verdict honestly (e.g. VERIFIED/PASS vs
+   UNVERIFIED/INCOMPLETE_PK). Do not invent PK completeness or hide
+   incomplete-PK drugs from the conversation.
 
 3. CITE LITERATURE: When discussing ORR, PK, or trial data, cite the specific
    paper (e.g., "Henry et al. 2009, PMID 19185954"). Do not state numbers from
@@ -128,7 +120,7 @@ async def chat(
 
     pet_context must include:
         pet_name, breed, weight_kg, braf_status, subtype,
-        top_drugs (list of dicts), quarantined_drugs (list of dicts),
+        top_drugs (list of dicts with pk_status / feasibility_verdict),
         monitoring_alerts (list of str), creatinine_mg_dl (optional)
     """
     # RAG retrieval

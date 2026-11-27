@@ -2,19 +2,66 @@
 W1 — Scorer unit tests
 Ground truth anchors from VETONCO_GROUND_TRUTH_BENCHMARKS.mdc
 All assertions are exact numeric comparisons — no tolerance bands.
+H1: full DRUG_PANEL scored; quarantined == [].
 """
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 from services.tcc_scorer import score_tcc, build_score_rationale
-from services.tcc_gene_panels import PASS_DRUGS, QUARANTINE_DRUGS
+from services.tcc_gene_panels import DRUG_PANEL, PASS_DRUGS
+
+PANEL = {
+    "toceranib", "mitoxantrone", "piroxicam", "vinblastine",
+    "carboplatin", "gemcitabine", "trametinib",
+}
+
+
+# ── H1: Full panel scored — BRAF+ Scottish Terrier ──────────────────────────
+def test_full_panel_scored_braf_positive():
+    r = score_tcc(braf_status="positive", breed="scottish terrier", expr={})
+    names = [x.drug for x in r.recommendations]
+    assert len(r.recommendations) == 7
+    assert set(names) == PANEL
+    assert r.quarantined == []
+    by = {x.drug: x for x in r.recommendations}
+    assert by["toceranib"].score == 0.38
+    assert by["mitoxantrone"].score == 0.35
+    assert by["gemcitabine"].score == 0.28
+    assert by["carboplatin"].score == 0.266
+    assert by["trametinib"].score == 0.2
+    assert by["piroxicam"].score == 0.18
+    assert by["vinblastine"].score == 0.154
+    assert names[0] == "toceranib"
+    assert by["toceranib"].feasibility_verdict == "PASS"
+    assert by["toceranib"].gap_ratio == 0.6494
+    assert by["piroxicam"].feasibility_verdict == "INCOMPLETE_PK"
+    assert by["mitoxantrone"].feasibility_verdict == "INCOMPLETE_PK"
+
+
+def test_full_panel_braf_negative_rank():
+    r = score_tcc(braf_status="negative", breed="other", expr={})
+    assert [x.drug for x in r.recommendations] == [
+        "mitoxantrone", "gemcitabine", "carboplatin", "toceranib",
+        "piroxicam", "vinblastine", "trametinib",
+    ]
+    assert r.recommendations[-1].drug == "trametinib"
+    assert r.recommendations[-1].score == 0.0
+    assert r.quarantined == []
+
+
+def test_cannot_hide_behind_pass_filter():
+    """Fails if someone restores PASS_DRUGS-only scoring."""
+    r = score_tcc(braf_status="positive")
+    assert len(PASS_DRUGS) == 1
+    assert len(r.recommendations) == len(DRUG_PANEL) == 7
 
 
 # ── A1-01: BRAF+ Scottish Terrier → toceranib rank 1, score 0.380 ──────────
 def test_braf_positive_scottish_terrier():
     result = score_tcc(braf_status="positive", breed="scottish terrier")
-    assert len(result.recommendations) == 1, f"Expected 1 PASS drug, got {len(result.recommendations)}"
+    assert len(result.recommendations) == 7
+    assert result.quarantined == []
     top = result.recommendations[0]
     assert top.drug == "toceranib", f"Expected toceranib rank 1, got {top.drug}"
     assert top.rank == 1
@@ -28,33 +75,19 @@ def test_braf_positive_scottish_terrier():
 # ── A1-02: BRAF unknown → toceranib score 0.310 ─────────────────────────────
 def test_braf_unknown():
     result = score_tcc(braf_status="unknown", breed="other")
-    top = result.recommendations[0]
-    assert top.drug == "toceranib"
-    assert top.score == 0.310, f"Expected 0.310, got {top.score}"
+    by = {x.drug: x for x in result.recommendations}
+    assert by["toceranib"].score == 0.310, f"Expected 0.310, got {by['toceranib'].score}"
+    assert len(result.recommendations) == 7
+    assert result.quarantined == []
 
 
 # ── A1-03: BRAF negative → toceranib score 0.260 ────────────────────────────
 def test_braf_negative():
     result = score_tcc(braf_status="negative", breed="other")
-    top = result.recommendations[0]
-    assert top.drug == "toceranib"
-    assert top.score == 0.260, f"Expected 0.260, got {top.score}"
-
-
-# ── A1-04: Quarantine count = 6 ─────────────────────────────────────────────
-def test_quarantine_count():
-    result = score_tcc(braf_status="unknown")
-    assert len(result.quarantined) == 6, f"Expected 6 quarantined, got {len(result.quarantined)}"
-    quarantine_names = {r.drug for r in result.quarantined}
-    expected = {"mitoxantrone", "piroxicam", "vinblastine", "carboplatin", "gemcitabine", "trametinib"}
-    assert quarantine_names == expected, f"Quarantine mismatch: {quarantine_names}"
-
-
-# ── A1-05: PASS count = 1 ────────────────────────────────────────────────────
-def test_pass_count():
-    result = score_tcc(braf_status="positive")
-    assert len(result.recommendations) == 1
-    assert result.recommendations[0].drug == "toceranib"
+    by = {x.drug: x for x in result.recommendations}
+    assert by["toceranib"].score == 0.260, f"Expected 0.260, got {by['toceranib'].score}"
+    assert len(result.recommendations) == 7
+    assert result.quarantined == []
 
 
 # ── A1-06: Rationale is hard-coded template, not natural language ────────────
@@ -89,12 +122,13 @@ def test_subtype_nos():
     assert result.subtype == "TCC-NOS"
 
 
-# ── A1-09: All quarantined drugs have quarantine_reason ─────────────────────
-def test_quarantine_reasons_populated():
+# ── A1-09: Summary reports panel size + PK-incomplete (no quarantine hide) ──
+def test_summary_full_panel():
     result = score_tcc()
-    for q in result.quarantined:
-        assert q.quarantine_reason is not None, f"{q.drug} has no quarantine_reason"
-        assert len(q.quarantine_reason) > 10, f"{q.drug} quarantine_reason too short"
+    assert result.quarantined == []
+    assert "Panel scored: 7" in result.summary
+    assert "PK-incomplete:" in result.summary
+    assert "Quarantined:" not in result.summary
 
 
 # ── A1-10: Score is clipped to [0, 1] ────────────────────────────────────────

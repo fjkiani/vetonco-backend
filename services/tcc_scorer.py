@@ -14,17 +14,18 @@ RATIONALE STRINGS: All rationale strings are computed from arithmetic.
     No LLM text generation for any number in the rationale.
     Template: build_score_rationale() — deterministic, no natural language.
 
-QUARANTINE POLICY:
-    Only drugs with pk_status="VERIFIED" (all 3 PK values from primary canine study)
-    are eligible for PASS. All others are QUARANTINE regardless of score.
-    At launch: only toceranib is VERIFIED.
+FULL-PANEL POLICY (H1):
+    Every drug in DRUG_PANEL is scored and ranked.
+    Incomplete PK is reported via feasibility_verdict=INCOMPLETE_PK / fields —
+    not omission and not a score=0 quarantine hide-list.
+    pk_status remains VERIFIED/UNVERIFIED on the drug record.
 """
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Optional
 
 from services.tcc_gene_panels import (
-    DRUG_PANEL, PASS_DRUGS, QUARANTINE_DRUGS,
+    DRUG_PANEL,
     TCC_PANEL_GENES_TIER_A, TCC_PANEL_GENES_TIER_B, TCC_PANEL_GENES_TIER_C,
     DrugEntry, get_braf_prior,
 )
@@ -151,9 +152,9 @@ def score_tcc(
     msh2_loss: bool = False,
 ) -> TCCResult:
     """
-    Rank PASS drugs for a canine TCC patient using ORR-anchored formula.
-    Only drugs with pk_status=VERIFIED are eligible for PASS.
-    At launch, only toceranib qualifies.
+    Rank every drug in DRUG_PANEL for a canine TCC patient using the
+    ORR-anchored formula. Incomplete PK is reported on the recommendation
+    (feasibility_verdict), not by omitting the drug or forcing score=0.
     """
     expr = expr or {}
     braf_prob = get_braf_prior(breed)
@@ -171,9 +172,8 @@ def score_tcc(
     top_genes = sorted(expr.items(), key=lambda x: abs(x[1]), reverse=True)[:5]
     top_altered = [g for g, _ in top_genes]
 
-    # Score PASS drugs (only VERIFIED PK drugs)
     scored: list[DrugRecommendation] = []
-    for drug in PASS_DRUGS:
+    for drug in DRUG_PANEL:
         orr_base   = drug.orr or 0.0
         confidence = drug.evidence_confidence
         braf_delta = _get_braf_delta(drug, braf_status)
@@ -216,41 +216,22 @@ def score_tcc(
             gap_ratio=gate_result.get("gap_ratio"),
             orr=drug.orr,
             orr_source=drug.orr_source,
+            quarantine_reason=drug.quarantine_reason,
         ))
 
     scored.sort(key=lambda x: x.score, reverse=True)
     for i, r in enumerate(scored):
         r.rank = i + 1
 
-    # Quarantined drugs
-    quarantined_recs: list[DrugRecommendation] = []
-    for drug in QUARANTINE_DRUGS:
-        ev_tier = EVIDENCE_TIER_MAP.get(drug.name, "C")
-        quarantined_recs.append(DrugRecommendation(
-            drug=drug.name,
-            score=0.0,
-            rank=99,
-            mechanism=drug.mechanism,
-            targets=drug.targets,
-            braf_requirement=drug.braf_requirement,
-            verdict="QUARANTINE",
-            quarantined=True,
-            rationale=drug.quarantine_reason or "Quarantined",
-            evidence_tier=ev_tier,
-            pk_status=drug.pk_status,
-            feasibility_verdict="UNVERIFIED",
-            gap_ratio=None,
-            orr=drug.orr,
-            orr_source=drug.orr_source,
-            quarantine_reason=drug.quarantine_reason,
-        ))
-
+    pk_incomplete = sum(
+        1 for r in scored if r.feasibility_verdict == "INCOMPLETE_PK"
+    )
     top_drug = scored[0] if scored else None
     summary = (
         f"{subtype} | BRAF probability {braf_prob:.0%} | "
-        f"{'Top drug: ' + top_drug.drug + ' (score ' + str(top_drug.score) + ')' if top_drug else 'No verified drugs available'} | "
+        f"{'Top drug: ' + top_drug.drug + ' (score ' + str(top_drug.score) + ')' if top_drug else 'No drugs scored'} | "
         f"{'MSH2 loss detected' if msh2_loss else 'MSH2 intact'} | "
-        f"Verified drugs: {len(scored)} | Quarantined: {len(quarantined_recs)}"
+        f"Panel scored: {len(scored)} | PK-incomplete: {pk_incomplete}"
     )
 
     return TCCResult(
@@ -260,6 +241,6 @@ def score_tcc(
         msh2_loss=msh2_loss,
         top_altered_genes=top_altered,
         recommendations=scored,
-        quarantined=quarantined_recs,
+        quarantined=[],
         summary=summary,
     )

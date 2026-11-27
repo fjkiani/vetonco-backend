@@ -2,6 +2,7 @@
 W2 — Feasibility gate unit tests
 Ground truth: Henry et al. 2009 (PMID 19185954) — primary canine toceranib PK
 All arithmetic verified against published values.
+H1: missing PK → INCOMPLETE_PK; UNVERIFIED label does not skip gap calc.
 """
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -38,16 +39,17 @@ def test_toceranib_coverage_ratio():
     assert "25.7×" not in rationale, f"Hallucinated '25.7×' found in rationale: {rationale}"
 
 
-# ── A2-03: UNVERIFIED short-circuit ─────────────────────────────────────────
-def test_unverified_short_circuit():
+# ── A2-03: UNVERIFIED label with full PK still computes gap ─────────────────
+def test_unverified_label_still_computes_gap():
     result = compute_feasibility({
         "pk_status": "UNVERIFIED",
         "quarantine_reason": "No primary canine PK study",
         "feasibility_gate": {"ic50_um": 0.1, "cmax_um": 0.5, "plasma_protein_binding": 0.9},
     })
-    assert result["verdict"] == "UNVERIFIED"
-    assert result["gap_ratio"] is None
-    assert result["free_cmax"] is None
+    # free_cmax = 0.5 * 0.1 = 0.05; gap = 0.1 / 0.05 = 2.0 → PASS
+    assert result["verdict"] == "PASS"
+    assert result["gap_ratio"] == 2.0
+    assert result["free_cmax"] == 0.05
 
 
 # ── A2-04: Band PASS (gap < 5×) ──────────────────────────────────────────────
@@ -103,14 +105,38 @@ def test_band_boundary_exactly_50():
     assert result["verdict"] == "FAIL", f"gap=50.0 should be FAIL, got {result['verdict']}"
 
 
-# ── A2-09: Missing PK values → UNVERIFIED ────────────────────────────────────
+# ── A2-09: Missing PK values → INCOMPLETE_PK ─────────────────────────────────
 def test_missing_pk_values():
     result = compute_feasibility({
         "pk_status": "VERIFIED",
         "quarantine_reason": None,
         "feasibility_gate": {"ic50_um": None, "cmax_um": 0.22, "plasma_protein_binding": 0.93},
     })
-    assert result["verdict"] == "UNVERIFIED"
+    assert result["verdict"] == "INCOMPLETE_PK"
+    assert result["gap_ratio"] is None
+    assert "ic50" in result["rationale"]
+
+
+def test_missing_ppb_incomplete_pk():
+    result = compute_feasibility({
+        "pk_status": "UNVERIFIED",
+        "quarantine_reason": "PPB missing",
+        "feasibility_gate": {"ic50_um": 0.10, "cmax_um": 0.75, "plasma_protein_binding": None},
+    })
+    assert result["verdict"] == "INCOMPLETE_PK"
+    assert result["gap_ratio"] is None
+    assert "ppb" in result["rationale"]
+
+
+def test_all_pk_missing_lists_keys():
+    result = compute_feasibility({
+        "pk_status": "UNVERIFIED",
+        "quarantine_reason": None,
+        "feasibility_gate": {"ic50_um": None, "cmax_um": None, "plasma_protein_binding": None},
+    })
+    assert result["verdict"] == "INCOMPLETE_PK"
+    for key in ("ic50", "cmax", "ppb"):
+        assert key in result["rationale"]
 
 
 # ── A2-10: Rationale template keys ───────────────────────────────────────────
