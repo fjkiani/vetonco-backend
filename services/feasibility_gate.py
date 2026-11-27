@@ -6,6 +6,7 @@ BANDS (from CrisPRO source):
     PASS       : gap_ratio < 5×   (free Cmax exceeds IC50 by <5×)
     CONDITIONAL: 5× ≤ gap < 50×
     FAIL       : gap ≥ 50×
+    INCOMPLETE_PK: one or more of ic50/cmax/ppb missing
 
 gap_ratio = IC50 / free_Cmax
 free_Cmax = Cmax × (1 − PPB)
@@ -13,9 +14,10 @@ free_Cmax = Cmax × (1 − PPB)
 RATIONALE STRINGS: All arithmetic is hard-coded. No LLM text generation.
     The rationale string is a deterministic template — no natural language.
 
-QUARANTINE POLICY:
-    If pk_status != "VERIFIED", the gate returns UNVERIFIED immediately.
-    No gap ratio is computed for unverified drugs.
+PK STATUS POLICY (H1):
+    pk_status (VERIFIED/UNVERIFIED) is a label on the drug record.
+    It does NOT skip gap computation. If ic50, cmax, and ppb are all
+    present, the gap is computed regardless of pk_status.
 """
 from __future__ import annotations
 from typing import Optional
@@ -38,33 +40,30 @@ def compute_feasibility(drug_dict: dict) -> dict:
     Returns
     -------
     dict with keys:
-        verdict     : "PASS" | "CONDITIONAL" | "FAIL" | "UNVERIFIED"
+        verdict     : "PASS" | "CONDITIONAL" | "FAIL" | "INCOMPLETE_PK"
         gap_ratio   : float | None
         free_cmax   : float | None
         rationale   : str  (hard-coded arithmetic, no LLM)
     """
-    pk_status = drug_dict.get("pk_status", "UNVERIFIED")
-    quarantine_reason = drug_dict.get("quarantine_reason")
-
-    if pk_status != "VERIFIED":
-        return {
-            "verdict": "UNVERIFIED",
-            "gap_ratio": None,
-            "free_cmax": None,
-            "rationale": f"UNVERIFIED: {quarantine_reason or 'No primary canine PK study'}",
-        }
-
     gate = drug_dict.get("feasibility_gate", {})
     ic50 = gate.get("ic50_um")
     cmax = gate.get("cmax_um")
     ppb  = gate.get("plasma_protein_binding")
 
-    if ic50 is None or cmax is None or ppb is None:
+    missing = []
+    if ic50 is None:
+        missing.append("ic50")
+    if cmax is None:
+        missing.append("cmax")
+    if ppb is None:
+        missing.append("ppb")
+
+    if missing:
         return {
-            "verdict": "UNVERIFIED",
+            "verdict": "INCOMPLETE_PK",
             "gap_ratio": None,
             "free_cmax": None,
-            "rationale": "UNVERIFIED: One or more PK values missing (ic50, cmax, ppb)",
+            "rationale": f"INCOMPLETE_PK: missing {', '.join(missing)}",
         }
 
     free_cmax = round(cmax * (1.0 - ppb), 6)

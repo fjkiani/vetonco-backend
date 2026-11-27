@@ -19,12 +19,15 @@ class TestAngus:
             clinic_name="Canine Oncology Center", generate_pdf=True,
         )
     def test_score_toceranib_rank1(self):
+        assert len(self.score_result.recommendations) == 7
+        assert self.score_result.quarantined == []
         top = self.score_result.recommendations[0]
         assert top.drug == "toceranib" and top.rank == 1 and top.score == 0.380
     def test_score_subtype(self):
         assert self.score_result.subtype == "BRAF-mutant TCC"
     def test_gate_pass(self):
-        top = self.score_result.recommendations[0]
+        by = {x.drug: x for x in self.score_result.recommendations}
+        top = by["toceranib"]
         assert top.feasibility_verdict == "PASS" and top.gap_ratio == 0.6494
     def test_dose_toceranib_no_renal(self):
         assert self.dose.renal_adjustment == "none" and self.dose.final_dose_mg == 33.0
@@ -57,8 +60,10 @@ class TestBella:
             weight_kg=25.0, prescribing_vet="Dr. Jones DVM", dose_results=[self.dose], generate_pdf=True,
         )
     def test_score(self):
-        top = self.score_result.recommendations[0]
-        assert top.drug == "toceranib" and top.score == 0.310
+        assert len(self.score_result.recommendations) == 7
+        assert self.score_result.quarantined == []
+        by = {x.drug: x for x in self.score_result.recommendations}
+        assert by["toceranib"].score == 0.310
     def test_subtype_nos(self):
         assert self.score_result.subtype == "TCC-NOS"
     def test_dose_25kg(self):
@@ -77,8 +82,10 @@ class TestMaisie:
     def test_subtype_mmr(self):
         assert self.score_result.subtype == "MMR-deficient TCC"
     def test_score_braf_negative(self):
-        top = self.score_result.recommendations[0]
-        assert top.drug == "toceranib" and top.score == 0.260
+        assert len(self.score_result.recommendations) == 7
+        assert self.score_result.quarantined == []
+        by = {x.drug: x for x in self.score_result.recommendations}
+        assert by["toceranib"].score == 0.260
     def test_dose_8kg(self):
         assert self.dose.dose_mg == 22.0 and self.dose.renal_adjustment == "none"
     def test_pdf(self):
