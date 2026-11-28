@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 from services.tcc_dosing import compute_canine_dose, compute_bsa, compute_full_panel_dosage
+from services.tcc_gene_panels import DRUG_PANEL, PASS_DRUGS
 
 
 # ── A3-01: BSA formula — 12kg dog ────────────────────────────────────────────
@@ -106,14 +107,26 @@ def test_unknown_drug():
     assert len(result.warnings) > 0
 
 
-# ── A3-14: Full panel returns only PASS drugs ─────────────────────────────────
-def test_full_panel_pass_only():
+# ── A3-14: Full panel returns all DRUG_PANEL drugs (not PASS-only) ────────────
+def test_full_panel_all_drugs():
+    """Default (no drugs arg) must dose every DRUG_PANEL drug — fails if PASS_DRUGS restored."""
     results = compute_full_panel_dosage(12.0)
     drug_names = [r.drug for r in results]
-    assert "toceranib" in drug_names
-    quarantined = {"mitoxantrone", "piroxicam", "vinblastine", "carboplatin", "gemcitabine", "trametinib"}
-    for q in quarantined:
-        assert q not in drug_names, f"Quarantined drug {q} appeared in full panel"
+    expected = [d.name for d in DRUG_PANEL]
+    assert len(PASS_DRUGS) == 1, "PASS_DRUGS should still be toceranib-only"
+    assert len(results) == len(DRUG_PANEL) == 7
+    assert drug_names == expected
+    assert set(drug_names) == {
+        "toceranib",
+        "mitoxantrone",
+        "piroxicam",
+        "vinblastine",
+        "carboplatin",
+        "gemcitabine",
+        "trametinib",
+    }
+    # Anti-regression: PASS_DRUGS default would only return toceranib
+    assert len(results) > len(PASS_DRUGS)
 
 
 if __name__ == "__main__":

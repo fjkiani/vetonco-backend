@@ -333,7 +333,7 @@ async def tcc_pipeline(req: PipelineRequest, user_id: str = Depends(get_current_
             "status": "ok",
             "summary": f"Recipe card generated for {req.pet_name}",
             "recipe": {
-                "drugs": card.drugs,
+                "drugs": [asdict(d) for d in card.drugs],
                 "interactions": card.interactions,
                 "monitoring": card.monitoring,
                 "printable_text": card.printable_text,

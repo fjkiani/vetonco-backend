@@ -26,9 +26,13 @@ class TestAngus:
     def test_score_subtype(self):
         assert self.score_result.subtype == "BRAF-mutant TCC"
     def test_gate_pass(self):
+        assert len(self.score_result.recommendations) == 7
+        assert self.score_result.quarantined == []
         by = {x.drug: x for x in self.score_result.recommendations}
         top = by["toceranib"]
         assert top.feasibility_verdict == "PASS" and top.gap_ratio == 0.6494
+        assert by["piroxicam"].feasibility_verdict == "INCOMPLETE_PK"
+        assert by["mitoxantrone"].feasibility_verdict == "INCOMPLETE_PK"
     def test_dose_toceranib_no_renal(self):
         assert self.dose.renal_adjustment == "none" and self.dose.final_dose_mg == 33.0
     def test_recipe_schema(self):

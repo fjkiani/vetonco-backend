@@ -93,6 +93,8 @@ def test_braf_negative():
 # ── A1-06: Rationale is hard-coded template, not natural language ────────────
 def test_rationale_format():
     result = score_tcc(braf_status="positive", breed="scottish terrier")
+    assert len(result.recommendations) == 7
+    assert result.quarantined == []
     rationale = result.recommendations[0].rationale
     assert "score=" in rationale, f"Missing 'score=' in rationale: {rationale}"
     assert "orr_base=" in rationale, f"Missing 'orr_base=' in rationale: {rationale}"
@@ -135,6 +137,8 @@ def test_summary_full_panel():
 def test_score_clipping():
     high_expr = {t: 4.0 for t in ["VEGFR2", "PDGFR", "KIT", "BRAF"]}
     result = score_tcc(expr=high_expr, braf_status="positive")
+    assert len(result.recommendations) == 7
+    assert result.quarantined == []
     for rec in result.recommendations:
         assert 0.0 <= rec.score <= 1.0, f"Score out of bounds: {rec.score}"
 
