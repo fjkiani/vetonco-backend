@@ -216,7 +216,7 @@ def recipe_node(state: TCCAgentState) -> TCCAgentState:
             node="recipe_node", status="ok", started_at=t0,
             summary=f"Recipe card: {len(card.drugs)} drugs | {len(card.interactions)} interactions",
             output_preview={
-                "drugs": [d["drug"] for d in card.drugs],
+                "drugs": [d.drug for d in card.drugs],
                 "interactions": card.interactions,
                 "monitoring_items": len(card.monitoring),
             },
@@ -395,12 +395,24 @@ def run_tcc_pipeline_sync(state: TCCAgentState) -> TCCAgentState:
 
 def build_pipeline_result(final_state: TCCAgentState) -> dict:
     """Serialize the final pipeline state to a JSON-safe dict."""
+    import base64
     from dataclasses import asdict as dc_asdict
 
     score_result = final_state.get("score_result")
     recipe_data = final_state.get("recipe_data")
     chembl_data = final_state.get("chembl_data", [])
     dosage_data = final_state.get("dosage_data", [])
+
+    recipe = None
+    if recipe_data:
+        recipe = {
+            "drugs": [dc_asdict(d) for d in recipe_data.drugs],
+            "interactions": recipe_data.interactions,
+            "monitoring": recipe_data.monitoring,
+            "printable_text": recipe_data.printable_text,
+        }
+        if getattr(recipe_data, "pdf_bytes", None):
+            recipe["pdf_b64"] = base64.b64encode(recipe_data.pdf_bytes).decode("utf-8")
 
     return {
         "pet_name": final_state.get("pet_name"),
@@ -412,12 +424,7 @@ def build_pipeline_result(final_state: TCCAgentState) -> dict:
         "quarantined": [dc_asdict(r) for r in score_result.quarantined] if score_result else [],
         "compounds": [dc_asdict(c) for c in chembl_data],
         "dosages": [dc_asdict(d) for d in dosage_data],
-        "recipe": {
-            "drugs": recipe_data.drugs,
-            "interactions": recipe_data.interactions,
-            "monitoring": recipe_data.monitoring,
-            "printable_text": recipe_data.printable_text,
-        } if recipe_data else None,
+        "recipe": recipe,
         "rationale": final_state.get("rationale_text"),
         "pipeline_summary": final_state.get("pipeline_summary"),
         "trace": [t.to_dict() for t in final_state.get("trace", [])],
