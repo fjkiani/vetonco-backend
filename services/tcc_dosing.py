@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from services.tcc_gene_panels import PASS_DRUGS, DrugEntry
+from services.tcc_gene_panels import DRUG_PANEL, DrugEntry
 
 ReductionLevel = Literal["none", "25%", "50%", "hold"]
 
@@ -173,8 +173,8 @@ def compute_full_panel_dosage(
     alt_u_l: float | None = None,
     drugs: list[str] | None = None,
 ) -> list[DoseResult]:
-    """Compute doses for all PASS drugs (or a specified subset)."""
-    target_drugs = drugs or [d.name for d in PASS_DRUGS]
+    """Compute doses for all DRUG_PANEL drugs (or a specified subset)."""
+    target_drugs = drugs or [d.name for d in DRUG_PANEL]
     return [
         compute_canine_dose(drug, weight_kg, creatinine_mg_dl, alt_u_l)
         for drug in target_drugs
